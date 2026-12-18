@@ -15,6 +15,20 @@ export const formatEventDate = (iso, fallback = '—') => {
 };
 
 /**
+ * Format a short registration close date, omitting sentinel 23:59 when close time was omitted.
+ */
+export const formatShortCloseDate = (iso) => {
+  if (!iso) return '';
+  const dt = new Date(iso);
+  const isEndOfDaySentinel = dt.getHours() === 23 && dt.getMinutes() === 59;
+  return dt.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    ...(isEndOfDaySentinel ? {} : { hour: '2-digit', minute: '2-digit' }),
+  });
+};
+
+/**
  * Return today's local calendar date as YYYY-MM-DD for HTML date input min bounds.
  */
 export const getLocalTodayString = () => {

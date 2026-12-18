@@ -9,6 +9,7 @@ import { eventsApi, organizerApi } from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTheme } from '../components/shared/Navbar.jsx';
 import { formatEventDate, getLocalTodayString } from '../utils/formatDate.js';
+import { copyToClipboard } from '../utils/clipboard.js';
 
 // ── Film Grain ────────────────────────────────────────────────────────────────
 const FilmGrain = () => (
@@ -97,16 +98,10 @@ const TactileCard = ({ event, isLarge, onEdit, onDelete, deletingId, fmtDate, on
 
   const handleCopy = (e) => {
     e.stopPropagation();
-    if (!event.eventCode) return;
-    const done = () => { setCopied(true); setTimeout(() => setCopied(false), 2000); };
-    if (navigator.clipboard && window.isSecureContext) {
-      navigator.clipboard.writeText(event.eventCode).then(done).catch(console.error);
-    } else {
-      const ta = Object.assign(document.createElement('textarea'), { value: event.eventCode, style: 'position:fixed;left:-9999px' });
-      document.body.appendChild(ta); ta.select();
-      try { document.execCommand('copy'); done(); } catch { }
-      document.body.removeChild(ta);
-    }
+    copyToClipboard(event.eventCode, () => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
   };
 
   return (
@@ -349,23 +344,32 @@ const DeleteConfirmModal = ({ event, deleting, onConfirm, onDismiss }) => {
 };
 
 // ── Event Modal ───────────────────────────────────────────────────────────────
+const parseDateAndOptionalTime = (iso, sentinelTime) => {
+  if (!iso) return { date: '', time: '' };
+  const date = iso.slice(0, 10);
+  const hhmm = iso.slice(11, 16);
+  return { date, time: hhmm && hhmm !== sentinelTime ? hhmm : '' };
+};
+
 const EventModal = ({ editingEvent, onClose, onSaved }) => {
   const isEditing = !!editingEvent;
   const todayStr = getLocalTodayString();
-  const minDateTime = `${todayStr}T00:00`;
   const maxDate = '2100-12-31';
-  const maxDateTime = '2100-12-31T23:59';
-  const initialDate = editingEvent?.date ? editingEvent.date.slice(0, 10) : '';
-  const rawTime = editingEvent?.date ? editingEvent.date.slice(11, 16) : '';
+  const initEvent = parseDateAndOptionalTime(editingEvent?.date, '00:00');
+  const initRegStart = parseDateAndOptionalTime(editingEvent?.registrationStart, '00:00');
+  const initRegEnd = parseDateAndOptionalTime(editingEvent?.registrationEnd, '23:59');
+  const initialDate = initEvent.date;
   const [form, setForm] = useState({
     title: editingEvent?.title || '',
     description: editingEvent?.description || '',
-    date: initialDate,
-    time: rawTime && rawTime !== '00:00' ? rawTime : '',
+    date: initEvent.date,
+    time: initEvent.time,
     location: editingEvent?.location || '',
     capacity: editingEvent?.capacity || '',
-    registrationStart: editingEvent?.registrationStart ? editingEvent.registrationStart.slice(0, 16) : '',
-    registrationEnd: editingEvent?.registrationEnd ? editingEvent.registrationEnd.slice(0, 16) : '',
+    regStartDate: initRegStart.date,
+    regStartTime: initRegStart.time,
+    regEndDate: initRegEnd.date,
+    regEndTime: initRegEnd.time,
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -374,45 +378,61 @@ const EventModal = ({ editingEvent, onClose, onSaved }) => {
 
   const handleSubmit = async (e) => {
     e.preventDefault(); setError('');
-    const eventYear = parseInt((form.date || '').slice(0, 4), 10);
-    if (!form.date || Number.isNaN(eventYear)) {
-      setError('PLEASE SELECT A VALID EVENT DATE.');
-      return;
-    }
-    if (eventYear > 2100) {
-      setError('EVENT YEAR CANNOT EXCEED 2100.');
-      return;
-    }
-    if ((!isEditing || form.date !== initialDate) && form.date < todayStr) {
-      setError('EVENT DATE CANNOT BE LESS THAN THE CURRENT DATE.');
-      return;
-    }
-    if (form.registrationStart && parseInt(form.registrationStart.slice(0, 4), 10) > 2100) {
-      setError('REGISTRATION START YEAR CANNOT EXCEED 2100.');
-      return;
-    }
-    if (form.registrationEnd) {
-      if (parseInt(form.registrationEnd.slice(0, 4), 10) > 2100) {
-        setError('REGISTRATION CLOSE YEAR CANNOT EXCEED 2100.');
+    const datesToCheck = [
+      { label: 'EVENT DATE', val: form.date, checkPast: !isEditing || form.date !== initialDate },
+      { label: 'REG. OPENS DATE', val: form.regStartDate, checkPast: !isEditing || form.regStartDate !== initRegStart.date },
+      { label: 'REG. CLOSES DATE', val: form.regEndDate, checkPast: true },
+    ];
+    for (const d of datesToCheck) {
+      const yr = parseInt((d.val || '').slice(0, 4), 10);
+      if (!d.val || Number.isNaN(yr)) {
+        setError(`PLEASE SELECT A VALID ${d.label}.`);
         return;
       }
-      if (form.registrationEnd.slice(0, 10) < todayStr) {
-        setError('REGISTRATION CLOSE DATE CANNOT BE LESS THAN THE CURRENT DATE.');
+      if (yr > 2100) {
+        setError(`${d.label} YEAR CANNOT EXCEED 2100.`);
+        return;
+      }
+      if (d.checkPast && d.val < todayStr) {
+        setError(`${d.label} CANNOT BE LESS THAN THE CURRENT DATE.`);
         return;
       }
     }
 
+    if (form.regEndDate === form.date) {
+      if (!form.time) {
+        setError('SET AN EVENT TIME OR PICK AN EARLIER REG. CLOSES DATE.');
+        return;
+      }
+      if (!form.regEndTime) {
+        setError('SET A REG. CLOSES TIME BEFORE THE EVENT TIME.');
+        return;
+      }
+    }
+
+    const eventIso = `${form.date}T${form.time || '00:00'}:00`;
+    const regStartIso = `${form.regStartDate}T${form.regStartTime || '00:00'}:00`;
+    const regEndIso = form.regEndTime ? `${form.regEndDate}T${form.regEndTime}:00` : `${form.regEndDate}T23:59:59`;
+
+    if (regStartIso >= regEndIso) {
+      setError('REG. OPENS MUST BE BEFORE REG. CLOSES.');
+      return;
+    }
+    if (regEndIso >= eventIso) {
+      setError('REG. OPENS AND REG. CLOSES MUST BE BEFORE THE EVENT DATE AND TIME.');
+      return;
+    }
+
     setSaving(true);
     try {
-      const eventTime = form.time || '00:00';
       const payload = {
         title: form.title,
         description: form.description,
-        date: `${form.date}T${eventTime}:00`,
+        date: eventIso,
         location: form.location,
         capacity: parseInt(form.capacity, 10),
-        registrationStart: form.registrationStart ? `${form.registrationStart}:00` : null,
-        registrationEnd: form.registrationEnd ? `${form.registrationEnd}:00` : null,
+        registrationStart: regStartIso,
+        registrationEnd: regEndIso,
         eventCode: isEditing ? (editingEvent.eventCode || null) : null,
       };
       if (isEditing) await eventsApi.update(editingEvent.id, payload);
@@ -480,8 +500,12 @@ const EventModal = ({ editingEvent, onClose, onSaved }) => {
               <FieldInput label="Location" value={form.location} onChange={set('location')} placeholder="e.g. CHENNAI TRADE CENTRE, HALL 3" required />
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-              <FieldInput label="Reg. Opens (Optional)" type="datetime-local" value={form.registrationStart} onChange={set('registrationStart')} min={isEditing ? undefined : minDateTime} max={maxDateTime} />
-              <FieldInput label="Reg. Closes (Optional)" type="datetime-local" value={form.registrationEnd} onChange={set('registrationEnd')} min={minDateTime} max={maxDateTime} />
+              <FieldInput label="Reg. Opens Date" type="date" value={form.regStartDate} onChange={set('regStartDate')} min={isEditing ? undefined : todayStr} max={maxDate} required />
+              <FieldInput label="Reg. Opens Time (Optional)" type="time" value={form.regStartTime} onChange={set('regStartTime')} />
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <FieldInput label="Reg. Closes Date" type="date" value={form.regEndDate} onChange={set('regEndDate')} min={todayStr} max={maxDate} required />
+              <FieldInput label="Reg. Closes Time (Optional)" type="time" value={form.regEndTime} onChange={set('regEndTime')} />
             </div>
 
             {error && (

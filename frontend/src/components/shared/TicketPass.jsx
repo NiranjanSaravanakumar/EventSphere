@@ -1,5 +1,6 @@
-import React, { useRef } from 'react';
-import { MapPin, Calendar, Clock, CheckCircle, Ticket } from 'lucide-react';
+import React, { useState } from 'react';
+import { MapPin, Calendar, Clock, CheckCircle, Ticket, Copy, Check } from 'lucide-react';
+import { copyToClipboard } from '../../utils/clipboard.js';
 
 /**
  * TicketPass — Retro Terminal Amber ticket with:
@@ -19,6 +20,14 @@ const TicketPass = ({
   qrToken,
 }) => {
   const isCheckedIn = status === 'CHECKED_IN';
+  const [copied, setCopied] = useState(false);
+
+  const handleCopyToken = () => {
+    copyToClipboard(qrToken, () => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  };
 
   return (
     <article style={{
@@ -120,8 +129,8 @@ const TicketPass = ({
           </div>
         )}
 
-        {/* Scan label + token */}
-        <div style={{ textAlign: 'center' }}>
+        {/* Scan label + copyable ES token */}
+        <div style={{ textAlign: 'center', width: '100%' }}>
           <p style={{
             fontFamily: "'IBM Plex Mono', monospace",
             fontSize: '0.5rem', fontWeight: 700, letterSpacing: '0.16em', textTransform: 'uppercase',
@@ -130,13 +139,44 @@ const TicketPass = ({
             {isCheckedIn ? 'ALREADY SCANNED' : 'PRESENT AT DOOR'}
           </p>
           {qrToken && (
-            <p style={{
-              fontFamily: "'IBM Plex Mono', monospace",
-              fontSize: '0.4375rem', color: 'var(--structure)', opacity: 0.3,
-              letterSpacing: '0.06em', marginTop: '0.375rem',
+            <div style={{
+              marginTop: '0.75rem',
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem',
+              padding: '0.5rem 0.625rem',
+              border: '1px solid var(--dim-border)',
+              background: 'var(--anchor)',
             }}>
-              {qrToken}
-            </p>
+              <span style={{
+                fontFamily: "'IBM Plex Mono', monospace",
+                fontSize: '0.5625rem', fontWeight: 700, color: 'var(--structure)',
+                letterSpacing: '0.06em', userSelect: 'text',
+                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              }}>
+                {qrToken}
+              </span>
+              <button
+                type="button"
+                className="grit-btn grit-action-btn"
+                onClick={handleCopyToken}
+                title="Copy ticket ES code"
+                aria-label="Copy ticket ES code"
+                style={{
+                  flexShrink: 0,
+                  height: '1.75rem',
+                  padding: '0 0.5rem',
+                  background: copied ? 'var(--pop)' : 'transparent',
+                  border: `1px solid ${copied ? 'var(--pop)' : 'var(--structure)'}`,
+                  color: copied ? 'var(--anchor)' : 'var(--structure)',
+                  fontFamily: "'IBM Plex Mono', monospace",
+                  fontSize: '0.4375rem', fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem',
+                  boxShadow: copied ? 'none' : 'var(--shadow-sm)',
+                  cursor: 'pointer',
+                }}
+              >
+                {copied ? <><Check size={10} /> COPIED</> : <><Copy size={10} /> COPY</>}
+              </button>
+            </div>
           )}
         </div>
       </div>
