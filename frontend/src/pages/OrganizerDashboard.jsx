@@ -8,6 +8,7 @@ import {
 import { eventsApi, organizerApi } from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTheme } from '../components/shared/Navbar.jsx';
+import { formatEventDate } from '../utils/formatDate.js';
 
 // ── Film Grain ────────────────────────────────────────────────────────────────
 const FilmGrain = () => (
@@ -262,10 +263,13 @@ const Toast = ({ message, type }) => (
 // ── Event Modal ───────────────────────────────────────────────────────────────
 const EventModal = ({ editingEvent, onClose, onSaved }) => {
   const isEditing = !!editingEvent;
+  const initialDate = editingEvent?.date ? editingEvent.date.slice(0, 10) : '';
+  const rawTime = editingEvent?.date ? editingEvent.date.slice(11, 16) : '';
   const [form, setForm] = useState({
     title: editingEvent?.title || '',
     description: editingEvent?.description || '',
-    date: editingEvent?.date ? editingEvent.date.slice(0, 16) : '',
+    date: initialDate,
+    time: rawTime && rawTime !== '00:00' ? rawTime : '',
     location: editingEvent?.location || '',
     capacity: editingEvent?.capacity || '',
     registrationStart: editingEvent?.registrationStart ? editingEvent.registrationStart.slice(0, 16) : '',
@@ -279,12 +283,15 @@ const EventModal = ({ editingEvent, onClose, onSaved }) => {
   const handleSubmit = async (e) => {
     e.preventDefault(); setError(''); setSaving(true);
     try {
+      const eventTime = form.time || '00:00';
       const payload = {
-        ...form,
-        date: form.date + ':00',
-        registrationStart: form.registrationStart + ':00',
-        registrationEnd: form.registrationEnd + ':00',
+        title: form.title,
+        description: form.description,
+        date: `${form.date}T${eventTime}:00`,
+        location: form.location,
         capacity: parseInt(form.capacity, 10),
+        registrationStart: form.registrationStart ? `${form.registrationStart}:00` : null,
+        registrationEnd: form.registrationEnd ? `${form.registrationEnd}:00` : null,
         eventCode: isEditing ? (editingEvent.eventCode || null) : null,
       };
       if (isEditing) await eventsApi.update(editingEvent.id, payload);
@@ -344,13 +351,16 @@ const EventModal = ({ editingEvent, onClose, onSaved }) => {
             <FieldInput label="Event Title" value={form.title} onChange={set('title')} placeholder="e.g. SYSTEMS DESIGN SUMMIT 2026" required />
             <FieldTextarea label="Description" value={form.description} onChange={set('description')} placeholder="What happens, who should attend, what to expect." />
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-              <FieldInput label="Date & Time" type="datetime-local" value={form.date} onChange={set('date')} required />
-              <FieldInput label="Capacity" type="number" value={form.capacity} onChange={set('capacity')} placeholder="500" required min="1" />
+              <FieldInput label="Event Date" type="date" value={form.date} onChange={set('date')} required />
+              <FieldInput label="Event Time (Optional)" type="time" value={form.time} onChange={set('time')} />
             </div>
-            <FieldInput label="Location" value={form.location} onChange={set('location')} placeholder="e.g. CHENNAI TRADE CENTRE, HALL 3" required />
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '1rem' }}>
+              <FieldInput label="Capacity" type="number" value={form.capacity} onChange={set('capacity')} placeholder="500" required min="1" />
+              <FieldInput label="Location" value={form.location} onChange={set('location')} placeholder="e.g. CHENNAI TRADE CENTRE, HALL 3" required />
+            </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-              <FieldInput label="Reg. Opens" type="datetime-local" value={form.registrationStart} onChange={set('registrationStart')} required />
-              <FieldInput label="Reg. Closes" type="datetime-local" value={form.registrationEnd} onChange={set('registrationEnd')} required />
+              <FieldInput label="Reg. Opens (Optional)" type="datetime-local" value={form.registrationStart} onChange={set('registrationStart')} />
+              <FieldInput label="Reg. Closes (Optional)" type="datetime-local" value={form.registrationEnd} onChange={set('registrationEnd')} />
             </div>
 
             {error && (
@@ -430,9 +440,7 @@ const OrganizerDashboard = () => {
 
 
 
-  const fmtDate = (iso) => iso
-    ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-    : '—';
+  const fmtDate = (iso) => formatEventDate(iso);
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--anchor)', color: 'var(--structure)', position: 'relative', overflowX: 'hidden' }}>

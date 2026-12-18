@@ -9,6 +9,7 @@ import Navbar from '../components/shared/Navbar.jsx';
 import TicketPass from '../components/shared/TicketPass.jsx';
 import EventAccessModal from '../components/ui/EventAccessModal.jsx';
 import { eventsApi, attendeeApi, registrationsApi } from '../services/api.js';
+import { formatEventDate } from '../utils/formatDate.js';
 
 // ── Film Grain ────────────────────────────────────────────────────────────────
 const FilmGrain = () => (
@@ -133,7 +134,7 @@ const CapacityBar = ({ registered, capacity }) => {
 // ── Event card ────────────────────────────────────────────────────────────────
 const EventCard = ({ event, isRegistered, registering, onOpenModal }) => {
   const isSoldOut = (event.availableSeats ?? (event.capacity - (event.registeredCount ?? 0))) <= 0;
-  const fmtDate   = (iso) => iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+  const fmtDate   = (iso) => formatEventDate(iso);
   const fmtShort  = (iso) => iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
 
   return (

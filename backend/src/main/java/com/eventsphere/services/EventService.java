@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 
 @Service
@@ -57,6 +58,9 @@ public class EventService {
     public EventResponse createEvent(EventRequest request, String organizerEmail) {
         User organizer = findUser(organizerEmail);
 
+        LocalDateTime regStart = resolveRegistrationStart(request.registrationStart(), null);
+        LocalDateTime regEnd = resolveRegistrationEnd(request.registrationEnd(), request.date());
+
         Event event = Event.builder()
                 .title(request.title())
                 .description(request.description())
@@ -66,8 +70,8 @@ public class EventService {
                 .organizer(organizer)
                 // eventCode — use provided value or let @PrePersist auto-generate
                 .eventCode(request.eventCode())
-                .registrationStart(request.registrationStart())
-                .registrationEnd(request.registrationEnd())
+                .registrationStart(regStart)
+                .registrationEnd(regEnd)
                 .build();
 
         return toResponse(eventRepository.save(event));
@@ -89,8 +93,8 @@ public class EventService {
         event.setDate(request.date());
         event.setLocation(request.location());
         event.setCapacity(request.capacity());
-        event.setRegistrationStart(request.registrationStart());
-        event.setRegistrationEnd(request.registrationEnd());
+        event.setRegistrationStart(resolveRegistrationStart(request.registrationStart(), event.getRegistrationStart()));
+        event.setRegistrationEnd(resolveRegistrationEnd(request.registrationEnd(), request.date()));
         // Allow manual override of the code; keep existing code if not supplied
         if (request.eventCode() != null && !request.eventCode().isBlank()) {
             event.setEventCode(request.eventCode().toUpperCase());
@@ -112,6 +116,30 @@ public class EventService {
 
         event.setDeleted(true);
         eventRepository.save(event);
+    }
+
+    /**
+     * Resolve optional registration start; defaults to now when omitted so registration opens immediately.
+     */
+    private LocalDateTime resolveRegistrationStart(LocalDateTime requested, LocalDateTime existing) {
+        if (requested != null) {
+            return requested;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        return (existing != null && existing.isBefore(now)) ? existing : now;
+    }
+
+    /**
+     * Resolve optional registration end; defaults to the event date (end of day if time was omitted).
+     */
+    private LocalDateTime resolveRegistrationEnd(LocalDateTime requested, LocalDateTime eventDate) {
+        if (requested != null) {
+            return requested;
+        }
+        if (eventDate.toLocalTime().equals(LocalTime.MIDNIGHT)) {
+            return eventDate.toLocalDate().atTime(23, 59, 59);
+        }
+        return eventDate;
     }
 
     // ── Mapper ────────────────────────────────────────────────────────────────

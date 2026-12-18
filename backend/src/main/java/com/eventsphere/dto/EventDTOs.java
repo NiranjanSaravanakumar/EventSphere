@@ -18,8 +18,10 @@ public class EventDTOs {
         @NotNull @Min(1) Integer capacity,
         /** Optional — if null the backend auto-generates a 6-char alphanumeric code. */
         String eventCode,
-        @NotNull @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss") LocalDateTime registrationStart,
-        @NotNull @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss") LocalDateTime registrationEnd
+        /** Optional — if null the backend defaults registrationStart to now. */
+        @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss") LocalDateTime registrationStart,
+        /** Optional — if null the backend defaults registrationEnd to the event date. */
+        @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss") LocalDateTime registrationEnd
     ) {}
 
     public record EventResponse(

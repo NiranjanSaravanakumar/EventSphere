@@ -10,6 +10,7 @@ import { eventsApi, registrationsApi } from '../services/api.js';
 import { useTheme } from '../components/shared/Navbar.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { motion } from 'framer-motion';
+import { formatEventDate } from '../utils/formatDate.js';
 
 // -- Film Grain
 const FilmGrain = () => (
@@ -70,9 +71,7 @@ const OrganizerEventDetails = () => {
 
   const handleScannerClose = () => { setScannerOpen(false); fetchData(); };
 
-  const fmtDate = (iso) => iso
-    ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-    : 'n/a';
+  const fmtDate = (iso) => formatEventDate(iso, 'n/a');
 
   // -- Loading
   if (loading) {
