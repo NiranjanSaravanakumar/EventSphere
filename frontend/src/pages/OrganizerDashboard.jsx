@@ -8,7 +8,7 @@ import {
 import { eventsApi, organizerApi } from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTheme } from '../components/shared/Navbar.jsx';
-import { formatEventDate } from '../utils/formatDate.js';
+import { formatEventDate, getLocalTodayString } from '../utils/formatDate.js';
 
 // ── Film Grain ────────────────────────────────────────────────────────────────
 const FilmGrain = () => (
@@ -216,7 +216,7 @@ const TactileCard = ({ event, isLarge, onEdit, onDelete, deletingId, fmtDate, on
         <button
           id={`delete-event-${event.id}`}
           className="grit-btn grit-action-btn"
-          onClick={() => onDelete(event.id)}
+          onClick={() => onDelete(event)}
           disabled={deletingId === event.id}
           style={{
             width: '2.75rem', height: '2.75rem',
@@ -260,9 +260,101 @@ const Toast = ({ message, type }) => (
   </motion.aside>
 );
 
+// ── Delete Confirm Modal ──────────────────────────────────────────────────────
+const DeleteConfirmModal = ({ event, deleting, onConfirm, onDismiss }) => {
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !deleting) onDismiss();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [deleting, onDismiss]);
+
+  return (
+    <motion.div
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="delete-confirm-title"
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      transition={{ duration: 0.1, ease: 'linear' }}
+      onClick={() => { if (!deleting) onDismiss(); }}
+      style={{
+        position: 'fixed', inset: 0, zIndex: 200,
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        background: 'rgba(0, 0, 0, 0.85)', padding: '1rem',
+      }}
+    >
+      <motion.div
+        initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }}
+        transition={{ duration: 0.1, ease: 'linear' }}
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          width: '100%', maxWidth: '420px',
+          background: 'var(--anchor)',
+          border: '2px solid var(--pop)',
+          boxShadow: '10px 10px 0px var(--ink)',
+        }}
+      >
+        <div style={{ padding: '1.5rem 2rem 1.25rem', borderBottom: '1px solid var(--dim-border)' }}>
+          <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: '0.4375rem', fontWeight: 700, letterSpacing: '0.2em', textTransform: 'uppercase', color: 'var(--pop)', marginBottom: '0.5rem' }}>
+            EVENTSPHERE // DELETE EVENT
+          </p>
+          <h2 id="delete-confirm-title" style={{ fontFamily: "'VT323', monospace", fontSize: '2rem', textTransform: 'uppercase', color: 'var(--structure)', lineHeight: 1 }}>
+            DELETE EVENT?
+          </h2>
+        </div>
+        <div style={{ padding: '1.5rem 2rem' }}>
+          <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: '0.625rem', color: 'var(--structure)', opacity: 0.8, lineHeight: 1.8, letterSpacing: '0.04em', marginBottom: '1.5rem' }}>
+            ARE YOU SURE YOU WANT TO DELETE <strong>{event.title}</strong>? THIS ACTION CANNOT BE UNDONE.
+          </p>
+          <div style={{ display: 'flex', gap: '0.75rem' }}>
+            <button
+              id="delete-cancel-btn"
+              type="button"
+              className="grit-btn"
+              disabled={deleting}
+              onClick={onDismiss}
+              style={{
+                flex: 1, height: '2.875rem',
+                background: 'transparent', border: '2px solid var(--dim-border)',
+                color: 'var(--structure)', fontFamily: "'IBM Plex Mono', monospace",
+                fontSize: '0.5625rem', fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase',
+                boxShadow: 'var(--shadow-sm)', cursor: deleting ? 'not-allowed' : 'pointer',
+              }}
+            >
+              CANCEL
+            </button>
+            <button
+              id="delete-ok-btn"
+              type="button"
+              className="grit-btn"
+              disabled={deleting}
+              onClick={onConfirm}
+              style={{
+                flex: 1, height: '2.875rem',
+                background: 'var(--pop)', border: '2px solid var(--pop)',
+                color: 'var(--anchor)', fontFamily: "'IBM Plex Mono', monospace",
+                fontSize: '0.5625rem', fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase',
+                boxShadow: 'var(--shadow)', cursor: deleting ? 'not-allowed' : 'pointer',
+                opacity: deleting ? 0.65 : 1,
+              }}
+            >
+              {deleting ? 'DELETING...' : 'OK'}
+            </button>
+          </div>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+};
+
 // ── Event Modal ───────────────────────────────────────────────────────────────
 const EventModal = ({ editingEvent, onClose, onSaved }) => {
   const isEditing = !!editingEvent;
+  const todayStr = getLocalTodayString();
+  const minDateTime = `${todayStr}T00:00`;
+  const maxDate = '2100-12-31';
+  const maxDateTime = '2100-12-31T23:59';
   const initialDate = editingEvent?.date ? editingEvent.date.slice(0, 10) : '';
   const rawTime = editingEvent?.date ? editingEvent.date.slice(11, 16) : '';
   const [form, setForm] = useState({
@@ -281,7 +373,36 @@ const EventModal = ({ editingEvent, onClose, onSaved }) => {
   const set = (field) => (e) => setForm(prev => ({ ...prev, [field]: e.target.value }));
 
   const handleSubmit = async (e) => {
-    e.preventDefault(); setError(''); setSaving(true);
+    e.preventDefault(); setError('');
+    const eventYear = parseInt((form.date || '').slice(0, 4), 10);
+    if (!form.date || Number.isNaN(eventYear)) {
+      setError('PLEASE SELECT A VALID EVENT DATE.');
+      return;
+    }
+    if (eventYear > 2100) {
+      setError('EVENT YEAR CANNOT EXCEED 2100.');
+      return;
+    }
+    if ((!isEditing || form.date !== initialDate) && form.date < todayStr) {
+      setError('EVENT DATE CANNOT BE LESS THAN THE CURRENT DATE.');
+      return;
+    }
+    if (form.registrationStart && parseInt(form.registrationStart.slice(0, 4), 10) > 2100) {
+      setError('REGISTRATION START YEAR CANNOT EXCEED 2100.');
+      return;
+    }
+    if (form.registrationEnd) {
+      if (parseInt(form.registrationEnd.slice(0, 4), 10) > 2100) {
+        setError('REGISTRATION CLOSE YEAR CANNOT EXCEED 2100.');
+        return;
+      }
+      if (form.registrationEnd.slice(0, 10) < todayStr) {
+        setError('REGISTRATION CLOSE DATE CANNOT BE LESS THAN THE CURRENT DATE.');
+        return;
+      }
+    }
+
+    setSaving(true);
     try {
       const eventTime = form.time || '00:00';
       const payload = {
@@ -351,7 +472,7 @@ const EventModal = ({ editingEvent, onClose, onSaved }) => {
             <FieldInput label="Event Title" value={form.title} onChange={set('title')} placeholder="e.g. SYSTEMS DESIGN SUMMIT 2026" required />
             <FieldTextarea label="Description" value={form.description} onChange={set('description')} placeholder="What happens, who should attend, what to expect." />
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-              <FieldInput label="Event Date" type="date" value={form.date} onChange={set('date')} required />
+              <FieldInput label="Event Date" type="date" value={form.date} onChange={set('date')} min={todayStr} max={maxDate} required />
               <FieldInput label="Event Time (Optional)" type="time" value={form.time} onChange={set('time')} />
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '1rem' }}>
@@ -359,8 +480,8 @@ const EventModal = ({ editingEvent, onClose, onSaved }) => {
               <FieldInput label="Location" value={form.location} onChange={set('location')} placeholder="e.g. CHENNAI TRADE CENTRE, HALL 3" required />
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-              <FieldInput label="Reg. Opens (Optional)" type="datetime-local" value={form.registrationStart} onChange={set('registrationStart')} />
-              <FieldInput label="Reg. Closes (Optional)" type="datetime-local" value={form.registrationEnd} onChange={set('registrationEnd')} />
+              <FieldInput label="Reg. Opens (Optional)" type="datetime-local" value={form.registrationStart} onChange={set('registrationStart')} min={isEditing ? undefined : minDateTime} max={maxDateTime} />
+              <FieldInput label="Reg. Closes (Optional)" type="datetime-local" value={form.registrationEnd} onChange={set('registrationEnd')} min={minDateTime} max={maxDateTime} />
             </div>
 
             {error && (
@@ -397,6 +518,7 @@ const OrganizerDashboard = () => {
   const [editingEvent, setEditingEvent] = useState(null);
   const [toast, setToast] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -433,6 +555,7 @@ const OrganizerDashboard = () => {
     try {
       await eventsApi.delete(id);
       setEvents(prev => prev.filter(e => e.id !== id));
+      setDeleteTarget(null);
       showToast('EVENT DELETED.');
     } catch { showToast('FAILED TO DELETE.', 'error'); }
     finally { setDeletingId(null); }
@@ -518,7 +641,7 @@ const OrganizerDashboard = () => {
                   <TactileCard
                     event={event} isLarge={false}
                     onEdit={(ev) => { setEditingEvent(ev); setModalOpen(true); }}
-                    onDelete={handleDelete} deletingId={deletingId}
+                    onDelete={(ev) => setDeleteTarget(ev)} deletingId={deletingId}
                     fmtDate={fmtDate}
                     onCardClick={(id) => navigate(`/organizer/me/event/${id}`)}
                   />
@@ -560,6 +683,17 @@ const OrganizerDashboard = () => {
       <AnimatePresence>
         {modalOpen && (
           <EventModal editingEvent={editingEvent} onClose={() => { setModalOpen(false); setEditingEvent(null); }} onSaved={handleSaved} />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {deleteTarget && (
+          <DeleteConfirmModal
+            event={deleteTarget}
+            deleting={deletingId === deleteTarget.id}
+            onConfirm={() => handleDelete(deleteTarget.id)}
+            onDismiss={() => setDeleteTarget(null)}
+          />
         )}
       </AnimatePresence>
 

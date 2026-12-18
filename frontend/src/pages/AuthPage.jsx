@@ -6,6 +6,7 @@ import {
   Ticket, Mic2, ShieldCheck, Calendar, MapPin, Eye, EyeOff,
 } from 'lucide-react';
 import { useAuth, emailToSlug } from '../context/AuthContext.jsx';
+import ErrorPopup, { getAuthErrorMessage } from '../components/shared/ErrorPopup.jsx';
 
 // ── Film Grain ────────────────────────────────────────────────────────────────
 const FilmGrain = () => (
@@ -262,6 +263,7 @@ const AuthPage = () => {
   const [role, setRole]       = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError]     = useState('');
+  const [popupError, setPopupError] = useState('');
   const [form, setForm]       = useState({ name: '', email: '', password: '', confirmPassword: '', dob: '', phoneNumber: '', city: '' });
   const emptyForm = { name: '', email: '', password: '', confirmPassword: '', dob: '', phoneNumber: '', city: '' };
 
@@ -325,8 +327,9 @@ const AuthPage = () => {
         else                           navigate(`/attendee/${slug}/dashboard`,  { replace: true });
       }
     } catch (err) {
-      const msg = err?.response?.data?.message || err?.response?.data || err?.message || 'AUTHENTICATION FAILED.';
-      setError(typeof msg === 'string' ? msg.toUpperCase() : 'AUTHENTICATION FAILED.');
+      const msg = getAuthErrorMessage(err);
+      setError(msg);
+      setPopupError(msg);
     } finally { setLoading(false); }
   };
 
@@ -525,6 +528,16 @@ const AuthPage = () => {
           >
             <TerminalPanel role={role} />
           </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {popupError && (
+          <ErrorPopup
+            title={isLogin ? 'INCORRECT CREDENTIALS' : 'REGISTRATION ERROR'}
+            message={popupError}
+            onClose={() => setPopupError('')}
+          />
         )}
       </AnimatePresence>
 

@@ -11,6 +11,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/events")
@@ -21,7 +22,8 @@ public class EventController {
 
     /**
      * GET /api/events/available
-     * Public — list all upcoming events (attendee-facing; eventCode is present in DTO
+     * Public — list all upcoming events (attendee-facing; eventCode is present in
+     * DTO
      * but the Attendee UI simply never renders it).
      */
     @GetMapping("/available")
@@ -44,24 +46,33 @@ public class EventController {
      */
     @PostMapping
     @PreAuthorize("hasAnyRole('ORGANIZER', 'ADMIN')")
-    public ResponseEntity<EventResponse> create(
+    public ResponseEntity<?> create(
             @Valid @RequestBody EventRequest request,
             @AuthenticationPrincipal UserDetails userDetails) {
-        return ResponseEntity.ok(eventService.createEvent(request, userDetails.getUsername()));
+        try {
+            return ResponseEntity.ok(eventService.createEvent(request, userDetails.getUsername()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        }
     }
 
     /**
      * PUT /api/events/{id}
      * Admin (master override) OR the owning organizer — update an existing event.
-     * Spring Security evaluates hasRole('ADMIN') first; on true the isOwner call is skipped.
+     * Spring Security evaluates hasRole('ADMIN') first; on true the isOwner call is
+     * skipped.
      */
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN') or @eventSecurity.isOwner(#id, authentication.name)")
-    public ResponseEntity<EventResponse> update(
+    public ResponseEntity<?> update(
             @PathVariable Long id,
             @Valid @RequestBody EventRequest request,
             @AuthenticationPrincipal UserDetails userDetails) {
-        return ResponseEntity.ok(eventService.updateEvent(id, request, userDetails.getUsername()));
+        try {
+            return ResponseEntity.ok(eventService.updateEvent(id, request, userDetails.getUsername()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        }
     }
 
     /**
@@ -69,9 +80,10 @@ public class EventController {
      * Admin (master override) OR the owning organizer — delete an event.
      *
      * @PreAuthorize logic:
-     *  1. hasRole('ADMIN')  → TRUE  → access granted immediately (Master Override).
-     *  2. isOwner(...)      → TRUE  → organizer owns this event → allowed.
-     *  3. Both FALSE        → Spring Security emits 403 Forbidden.
+     *               1. hasRole('ADMIN') → TRUE → access granted immediately (Master
+     *               Override).
+     *               2. isOwner(...) → TRUE → organizer owns this event → allowed.
+     *               3. Both FALSE → Spring Security emits 403 Forbidden.
      */
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN') or @eventSecurity.isOwner(#id, authentication.name)")

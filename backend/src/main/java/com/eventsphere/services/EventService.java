@@ -14,16 +14,19 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.List;
 
 @Service
 public class EventService {
 
-    @Autowired private EventRepository       eventRepository;
-    @Autowired private UserRepository        userRepository;
-    @Autowired private RegistrationRepository registrationRepository;
+    @Autowired
+    private EventRepository eventRepository;
+    @Autowired
+    private UserRepository userRepository;
+    @Autowired
+    private RegistrationRepository registrationRepository;
 
     // ── Public: all upcoming events ──────────────────────────────────────────
     @Transactional(readOnly = true)
@@ -58,8 +61,7 @@ public class EventService {
     public EventResponse createEvent(EventRequest request, String organizerEmail) {
         User organizer = findUser(organizerEmail);
 
-        LocalDateTime regStart = resolveRegistrationStart(request.registrationStart(), null);
-        LocalDateTime regEnd = resolveRegistrationEnd(request.registrationEnd(), request.date());
+        validateEventDates(request.date(), request.registrationStart(), request.registrationEnd(), true);
 
         Event event = Event.builder()
                 .title(request.title())
@@ -70,8 +72,8 @@ public class EventService {
                 .organizer(organizer)
                 // eventCode — use provided value or let @PrePersist auto-generate
                 .eventCode(request.eventCode())
-                .registrationStart(regStart)
-                .registrationEnd(regEnd)
+                .registrationStart(request.registrationStart())
+                .registrationEnd(request.registrationEnd())
                 .build();
 
         return toResponse(eventRepository.save(event));
@@ -88,13 +90,16 @@ public class EventService {
             throw new AccessDeniedException("You are not the organizer of this event.");
         }
 
+        boolean dateChanged = !event.getDate().toLocalDate().equals(request.date().toLocalDate());
+        validateEventDates(request.date(), request.registrationStart(), request.registrationEnd(), dateChanged);
+
         event.setTitle(request.title());
         event.setDescription(request.description());
         event.setDate(request.date());
         event.setLocation(request.location());
         event.setCapacity(request.capacity());
-        event.setRegistrationStart(resolveRegistrationStart(request.registrationStart(), event.getRegistrationStart()));
-        event.setRegistrationEnd(resolveRegistrationEnd(request.registrationEnd(), request.date()));
+        event.setRegistrationStart(request.registrationStart());
+        event.setRegistrationEnd(request.registrationEnd());
         // Allow manual override of the code; keep existing code if not supplied
         if (request.eventCode() != null && !request.eventCode().isBlank()) {
             event.setEventCode(request.eventCode().toUpperCase());
@@ -119,32 +124,32 @@ public class EventService {
     }
 
     /**
-     * Resolve optional registration start; defaults to now when omitted so registration opens immediately.
+     * Enforce min current date, max year 2100, and registration-before-event ordering.
      */
-    private LocalDateTime resolveRegistrationStart(LocalDateTime requested, LocalDateTime existing) {
-        if (requested != null) {
-            return requested;
+    private void validateEventDates(LocalDateTime eventDate, LocalDateTime regStart, LocalDateTime regEnd,
+            boolean checkEventNotPast) {
+        LocalDate today = LocalDate.now();
+        if (eventDate.getYear() > 2100 || regStart.getYear() > 2100 || regEnd.getYear() > 2100) {
+            throw new IllegalArgumentException("Year cannot exceed 2100.");
         }
-        LocalDateTime now = LocalDateTime.now();
-        return (existing != null && existing.isBefore(now)) ? existing : now;
-    }
-
-    /**
-     * Resolve optional registration end; defaults to the event date (end of day if time was omitted).
-     */
-    private LocalDateTime resolveRegistrationEnd(LocalDateTime requested, LocalDateTime eventDate) {
-        if (requested != null) {
-            return requested;
+        if (checkEventNotPast && eventDate.toLocalDate().isBefore(today)) {
+            throw new IllegalArgumentException("Event date cannot be less than the current date.");
         }
-        if (eventDate.toLocalTime().equals(LocalTime.MIDNIGHT)) {
-            return eventDate.toLocalDate().atTime(23, 59, 59);
+        if (regEnd.toLocalDate().isBefore(today)) {
+            throw new IllegalArgumentException("Registration close date cannot be less than the current date.");
         }
-        return eventDate;
+        if (!regStart.isBefore(regEnd)) {
+            throw new IllegalArgumentException("Registration open must be before registration close.");
+        }
+        if (!regEnd.isBefore(eventDate)) {
+            throw new IllegalArgumentException("Registration open and close must be before the event date and time.");
+        }
     }
 
     // ── Mapper ────────────────────────────────────────────────────────────────
     private EventResponse toResponse(Event e) {
-        // Count only REGISTERED + CHECKED_IN — cancelled seats must not inflate the total
+        // Count only REGISTERED + CHECKED_IN — cancelled seats must not inflate the
+        // total
         long activeSeatsTaken = registrationRepository
                 .countByEventAndStatusNot(e, Registration.Status.CANCELLED);
         long availableSeats = Math.max(0, e.getCapacity() - activeSeatsTaken);
@@ -157,14 +162,13 @@ public class EventService {
                 e.getCapacity(),
                 e.getOrganizer().getId(),
                 e.getOrganizer().getName(),
-                activeSeatsTaken,   // registeredCount = active seats only (no cancelled)
+                activeSeatsTaken, // registeredCount = active seats only (no cancelled)
                 e.getCreatedAt(),
                 e.getEventCode(),
                 e.getRegistrationStart(),
                 e.getRegistrationEnd(),
                 availableSeats,
-                e.isDeleted()
-        );
+                e.isDeleted());
     }
 
     // ── Get ALL events (Admin only) ───────────────────────────────────────────

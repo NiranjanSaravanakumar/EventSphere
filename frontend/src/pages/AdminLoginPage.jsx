@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Mail, Lock, ArrowRight, Shield } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useNavigate } from 'react-router-dom';
+import ErrorPopup, { getAuthErrorMessage } from '../components/shared/ErrorPopup.jsx';
 
 // ── Film Grain ────────────────────────────────────────────────────────────────
 const FilmGrain = () => (
@@ -50,6 +51,7 @@ const AdminLoginPage = () => {
 
   const [loading, setLoading] = useState(false);
   const [error, setError]     = useState('');
+  const [popupError, setPopupError] = useState('');
   const [form, setForm]       = useState({ email: '', password: '' });
 
   const handleChange = (e) => setForm(prev => ({ ...prev, [e.target.name]: e.target.value }));
@@ -59,21 +61,34 @@ const AdminLoginPage = () => {
     try {
       const user = await login(form.email, form.password);
       if (user?.role !== 'ROLE_ADMIN') {
-        setError('ACCESS DENIED. ADMIN CREDENTIALS REQUIRED.');
+        const deniedMsg = 'ACCESS DENIED. ADMIN CREDENTIALS REQUIRED.';
+        setError(deniedMsg);
+        setPopupError(deniedMsg);
         localStorage.removeItem('eventsphere_token');
         localStorage.removeItem('eventsphere_user');
         return;
       }
       navigate('/admin/dashboard');
     } catch (err) {
-      const msg = err?.response?.data?.message || err?.response?.data || err?.message || 'INVALID CREDENTIALS.';
-      setError(typeof msg === 'string' ? msg.toUpperCase() : 'AUTHENTICATION FAILED.');
+      const msg = getAuthErrorMessage(err);
+      setError(msg);
+      setPopupError(msg);
     } finally { setLoading(false); }
   };
 
   return (
     <div id="admin-login-page" style={{ minHeight: '100vh', width: '100%', display: 'flex', background: 'var(--anchor)', overflow: 'hidden' }}>
       <FilmGrain />
+
+      <AnimatePresence>
+        {popupError && (
+          <ErrorPopup
+            title="INCORRECT CREDENTIALS"
+            message={popupError}
+            onClose={() => setPopupError('')}
+          />
+        )}
+      </AnimatePresence>
 
       {/* Theme toggle */}
       <div style={{ position: 'fixed', top: '1rem', right: '1rem', zIndex: 200 }}>

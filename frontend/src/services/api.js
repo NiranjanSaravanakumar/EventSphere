@@ -25,7 +25,9 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401 || error.response?.status === 403) {
+    const reqUrl = error.config?.url || '';
+    const isAuthAttempt = reqUrl.includes('/auth/login') || reqUrl.includes('/auth/register');
+    if (!isAuthAttempt && (error.response?.status === 401 || error.response?.status === 403)) {
       localStorage.removeItem('eventsphere_token');
       localStorage.removeItem('eventsphere_user');
       window.location.href = '/login';
